@@ -696,7 +696,7 @@ function renderRoastScreen() {
     <div class="stack-sm">
       ${
         room.is_host
-          ? `<button type="button" class="btn btn--primary" id="go-again-btn" ${state.submitting ? 'disabled$' : ''}>
+          ? `<button type="button" class="btn btn--primary" id="go-again-btn" ${state.submitting ? 'disabled' : ''}>
               ${state.submitting ? 'Resetting round…' : 'Go again — new round'}
             </button>`
           : `<p class="muted-sm center">Waiting for the host to run another round…</p>`
@@ -732,7 +732,7 @@ function render() {
   if (state.screen === 'create') {
     html = renderCreateScreen();
   } else if (state.screen === 'loading') {
-      html = renderLoadingScreen();
+    html = renderLoadingScreen();
   } else if (state.screen === 'error') {
     html = renderFatalErrorScreen();
   } else if (state.room?.status === 'revealed') {
@@ -1053,12 +1053,11 @@ async function init() {
     return;
   }
 
+  state.code = code;
   if (hostTokenFromHash) {
-    state.code = code;
     saveHostToken(code, hostTokenFromHash);
     stripHostHashFromUrl(window);
   }
-  state.code = code;
   state.voterToken = getOrCreateVoterToken(code);
   state.hostToken = getHostToken(code);
   state.screen = 'loading';
@@ -1084,4 +1083,4 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-init(+�
+init();
