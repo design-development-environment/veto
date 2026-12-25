@@ -3,6 +3,18 @@ export const MAX_OPTIONS = 8;
 export const MAX_OPTION_LENGTH = 80;
 export const MAX_TITLE_LENGTH = 80;
 export const MAX_NAME_LENGTH = 32;
+export const MAX_VOTERS_PER_ROUND = 50;
+export const MAX_DEADLINE_HOURS = 168;
+
+export const DEFAULT_LIMITS = {
+  min_options: MIN_OPTIONS,
+  max_options: MAX_OPTIONS,
+  max_option_length: MAX_OPTION_LENGTH,
+  max_title_length: MAX_TITLE_LENGTH,
+  max_name_length: MAX_NAME_LENGTH,
+  max_voters_per_round: MAX_VOTERS_PER_ROUND,
+  max_deadline_hours: MAX_DEADLINE_HOURS,
+};
 
 export const DEFAULT_TITLE = 'What are we doing?';
 
@@ -16,15 +28,21 @@ export const ROAST_LINES = [
 
 export const ERROR_MESSAGES = {
   ROOM_NOT_FOUND: "Couldn't find that Veto link. Double-check it?",
+  ROOM_EXPIRED: 'This room has expired.',
   INVALID_OPTIONS: 'Add 3 to 8 different options to start.',
   INVALID_NAME: 'Drop your name so the group knows who voted.',
   INVALID_VOTE: "One veto max, and you can't thumbs-up what you vetoed.",
   ALREADY_VOTED: 'Your veto is already locked in for this round.',
   VOTING_CLOSED: 'Too slow! Picks are already revealed.',
+  DEADLINE_PASSED: 'Voting closed when the deadline passed. Waiting for the host to reveal!',
+  INVALID_DEADLINE: 'Pick a future deadline within the next 7 days.',
+  MAX_VOTERS_REACHED: 'This room is full (50/50 votes).',
+  VOTER_NOT_FOUND: "That ballot isn't in this round anymore.",
   NOT_HOST: 'Only the host can do that.',
   NO_VOTES_YET: 'Wait for at least one vote before revealing!',
   NOT_REVEALED: 'Reveal the picks first!',
   NOT_TIE: 'No tie to break!',
+  RATE_LIMITED: 'Slow down a sec — try again in a minute.',
   NETWORK_ERROR: "Couldn't save. Check your connection and try again.",
   CONFIG_MISSING: "App isn't connected to Supabase yet.",
 };
@@ -45,24 +63,42 @@ export function cleanText(value, maxLength) {
     .slice(0, maxLength);
 }
 
-export function validateOptions(rawOptions) {
+export function getEffectiveLimits(room) {
+  const src = room?.limits;
+  if (!src || typeof src !== 'object') return { ...DEFAULT_LIMITS };
+  return {
+    min_options: Number(src.min_options) || MIN_OPTIONS,
+    max_options: Number(src.max_options) || MAX_OPTIONS,
+    max_option_length: Number(src.max_option_length) || MAX_OPTION_LENGTH,
+    max_title_length: Number(src.max_title_length) || MAX_TITLE_LENGTH,
+    max_name_length: Number(src.max_name_length) || MAX_NAME_LENGTH,
+    max_voters_per_round: Number(src.max_voters_per_round) || MAX_VOTERS_PER_ROUND,
+    max_deadline_hours: Number(src.max_deadline_hours) || MAX_DEADLINE_HOURS,
+  };
+}
+
+export function validateOptions(rawOptions, limits = DEFAULT_LIMITS) {
+  const minOpt = limits.min_options ?? MIN_OPTIONS;
+  const maxOpt = limits.max_options ?? MAX_OPTIONS;
+  const maxLen = limits.max_option_length ?? MAX_OPTION_LENGTH;
+
   const cleaned = rawOptions
-    .map((item) => cleanText(item, MAX_OPTION_LENGTH))
+    .map((item) => cleanText(item, maxLen))
     .filter(Boolean);
 
-  if (cleaned.length < MIN_OPTIONS) {
+  if (cleaned.length < minOpt) {
     return {
       ok: false,
       code: 'INVALID_OPTIONS',
-      message: `Add at least ${MIN_OPTIONS} options (${cleaned.length}/${MIN_OPTIONS}).`,
+      message: `Add at least ${minOpt} options (${cleaned.length}/${minOpt}).`,
       options: cleaned,
     };
   }
-  if (cleaned.length > MAX_OPTIONS) {
+  if (cleaned.length > maxOpt) {
     return {
       ok: false,
       code: 'INVALID_OPTIONS',
-      message: `Keep it tight — ${MAX_OPTIONS} options max.`,
+      message: `Keep it tight — ${maxOpt} options max.`,
       options: cleaned,
     };
   }
@@ -84,12 +120,119 @@ export function validateOptions(rawOptions) {
   return { ok: true, code: null, message: '', options: cleaned };
 }
 
-export function validateVoterName(rawName) {
-  const name = cleanText(rawName, MAX_NAME_LENGTH);
+export function validateVoterName(rawName, maxLength = MAX_NAME_LENGTH) {
+  const name = cleanText(rawName, maxLength);
   if (!name) {
     return { ok: false, code: 'INVALID_NAME', message: ERROR_MESSAGES.INVALID_NAME, name: '' };
   }
   return { ok: true, code: null, message: '', name };
+}
+
+export function validateDeadline(deadlineInput, nowMs = Date.now(), maxHours = MAX_DEADLINE_HOURS) {
+  if (deadlineInput === null || deadlineInput === undefined || String(deadlineInput).trim() === '') {
+    return { ok: true, code: null, message: '', iso: null };
+  }
+
+  const parsedMs =
+    typeof deadlineInput === 'number' ? deadlineInput : Date.parse(String(deadlineInput));
+  if (!Number.isFinite(parsedMs)) {
+    return {
+      ok: false,
+      code: 'INVALID_DEADLINE',
+      message: ERROR_MESSAGES.INVALID_DEADLINE,
+      iso: null,
+    };
+  }
+
+  const maxMs = nowMs + maxHours * 60 * 60 * 1000;
+  if (parsedMs <= nowMs || parsedMs > maxMs) {
+    const days = Math.round(maxHours / 24);
+    return {
+      ok: false,
+      code: 'INVALID_DEADLINE',
+      message:
+        maxHours % 24 === 0
+          ? `Pick a future deadline within the next ${days} ${days === 1 ? 'day' : 'days'}.`
+          : `Pick a future deadline within the next ${maxHours} hours.`,
+      iso: null,
+    };
+  }
+
+  return { ok: true, code: null, message: '', iso: new Date(parsedMs).toISOString() };
+}
+
+export function toLocalDateTimeInputValue(isoOrMs) {
+  if (!isoOrMs) return '';
+  const date = typeof isoOrMs === 'number' ? new Date(isoOrMs) : new Date(String(isoOrMs));
+  if (!Number.isFinite(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function fromLocalDateTimeInputValue(value) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) return null;
+  const date = new Date(trimmed);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toISOString();
+}
+
+export function formatCountdown(deadlineIso, nowMs = Date.now()) {
+  if (!deadlineIso) return null;
+  const deadlineMs = Date.parse(deadlineIso);
+  if (!Number.isFinite(deadlineMs)) return null;
+  const diffMs = deadlineMs - nowMs;
+  if (diffMs <= 0) {
+    return { expired: true, label: 'Deadline passed', shortLabel: 'Closed' };
+  }
+  const totalSec = Math.ceil(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+
+  if (days >= 1) {
+    const label = hours > 0 ? `${days}d ${hours}h left` : `${days}d left`;
+    return { expired: false, label, shortLabel: label };
+  }
+  if (hours >= 1) {
+    const label = `${hours}h ${minutes}m left`;
+    return { expired: false, label, shortLabel: label };
+  }
+  if (minutes >= 1) {
+    const label = `${minutes}m ${seconds}s left`;
+    return { expired: false, label, shortLabel: `${minutes}m left` };
+  }
+  const label = `${seconds}s left`;
+  return { expired: false, label, shortLabel: label };
+}
+
+export function isDeadlinePassed(room, nowMs = Date.now()) {
+  if (!room?.voting_deadline_at) return false;
+  const deadlineMs = Date.parse(room.voting_deadline_at);
+  if (!Number.isFinite(deadlineMs)) return false;
+  return nowMs >= deadlineMs;
+}
+
+export function formatVotedCountLabel(voterCount, limits = DEFAULT_LIMITS) {
+  const count = Number(voterCount) || 0;
+  const max = limits?.max_voters_per_round ?? MAX_VOTERS_PER_ROUND;
+  if (count >= max || count >= 10) {
+    return `${count} / ${max} voted`;
+  }
+  return `${count} voted`;
+}
+
+export function shouldShowRosterRemovalNotice(prevRoom, nextRoom) {
+  if (!prevRoom || !nextRoom) return false;
+  if (prevRoom.code !== nextRoom.code) return false;
+  if (prevRoom.round_number !== nextRoom.round_number) return false;
+  if (nextRoom.status !== 'voting') return false;
+  return prevRoom.my_vote?.has_submitted === true && nextRoom.my_vote?.has_submitted === false;
+}
+
+export function isFatalErrorCode(code) {
+  return code === 'ROOM_NOT_FOUND' || code === 'ROOM_EXPIRED' || code === 'CONFIG_MISSING';
 }
 
 export function hasBallotSelection(vetoedOptionId, thumbedOptionIds) {
@@ -209,9 +352,34 @@ export function computeWheelRotation(options, winnerOptionId, currentDeg = 0, ex
     options.findIndex((o) => (o.option_id ?? o.id) === winnerOptionId),
   );
   const slice = 360 / options.length;
-  // Center of slice `idx` starts at `idx * slice + slice / 2` clockwise from 12 o'clock.
-  // Rotating the wheel clockwise so that slice center sits at 12 o'clock (0 deg):
   const targetMod = (360 - (idx * slice + slice / 2)) % 360;
   const base = Math.ceil(currentDeg / 360) * 360;
   return base + extraTurns * 360 + targetMod;
+}
+
+export function formatShortTime(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (!Number.isFinite(date.getTime())) return '';
+  try {
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function formatShortDateTime(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (!Number.isFinite(date.getTime())) return '';
+  try {
+    return date.toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return isoString;
+  }
 }
