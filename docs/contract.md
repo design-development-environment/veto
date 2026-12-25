@@ -1,6 +1,7 @@
 # Veto — Frontend ↔ Backend API Contract
 
-**Status:** Draft — awaiting confirmation from Core (`@Skye`, MAU-10)
+**Status:** Confirmed by Core (`@Skye`, MAU-10) — migration/RPCs pending apply in MAU-10
+**Supabase Project:** `wckmwrbardnilhymmlms` (`https://wckmwrbardnilhymmlms.supabase.co`, publishable key in Vercel env)
 **Ticket:** MAU-7 (`feat/MAU-7`) · Companion backend ticket: MAU-10
 **Repo:** https://github.com/design-development-environment/veto
 **Design Spec:** Veto design spec (Pixel, Notion) · 6 mobile-first screens
@@ -45,7 +46,7 @@
    - Room metadata (`code`, `title`, `status`, `round_number`, `created_at`)
    - Ordered `options` (`id`, `label`, `position`)
    - Aggregate `voter_count` (integer) and `submitted_names` (`string[]`, alphabetical or join order — NO link between names and options!)
-   - Caller's own state (`has_submitted`, `my_name`, `my_vetoed_option_id`, `my_thumbed_option_ids`) matched strictly against `sha256(p_voter_token)`
+   - Caller's own state (`has_submitted`, `voter_name`, `vetoed_option_id`, `thumbed_option_ids`) matched strictly against `sha256(p_voter_token)`
    - `is_host` boolean matched strictly against `sha256(p_host_token)`
    - **MUST NOT** return `veto_count`, `thumbs_count`, `is_vetoed`, `vetoed_by`, `thumbed_by`, `outcome`, or `winner_option_id` while `status = 'voting'`.
 3. **Host-only operations:** `reveal_room`, `spin_tiebreak`, and `reset_room` verify `p_host_token` against `host_token_hash` server-side using constant-time or hash comparison. Raw `host_token` is never stored and never returned again after `create_room`.
@@ -135,9 +136,7 @@ Returns the safe public view of a room, plus caller's own vote and `is_host`.
     "submitted_names": ["Asha", "Dev", "Sam"],
     "options": [
       { "id": "uuid-1", "label": "Tacos", "position": 0 },
-      { "id": "uuid-2",
-        "label": "Ramen",
-        "position": 1 },
+      { "id": "uuid-2", "label": "Ramen", "position": 1 },
       { "id": "uuid-3", "label": "Pizza", "position": 2 }
     ],
     "my_vote": { "...": "..." },
@@ -193,10 +192,9 @@ Records one voter's single ballot for the current round. Atomic; rejects duplica
   - `p_vetoed_option_id`: nullable UUID (0 or 1 veto; must belong to the room).
   - `p_thumbed_option_ids`: `uuid[]` (0..N distinct UUIDs in this room; must NOT include `p_vetoed_option_id`).
 - **Response:** Returns updated `get_room_state` payload for the caller.
+- **Errors:** `ROOM_NOT_FOUND`, `VOTING_CLOSED`, `INVALID_NAME`, `INVALID_VOTE`, `ALREADY_VOTED`
 
----
-
-## 4.4 `reveal_room`
+### 4.4 `reveal_room`
 Host-only. Transitions `status` from `voting` → `revealed`, computes knockout results and outcome. Idempotent if already revealed.
 
 - **Params:**
@@ -228,7 +226,7 @@ Host-only. Resolves a tie with a persisted server-side random pick from `tied_op
   }
   ```
 - **Response:** Returns updated `get_room_state` payload (`outcome = "winner"`, `winner_option_id` set, `tie_spin_used = true`).
-- **Errors:** `ROOM_NOT_FOUND`, `NOT_HOST', `NOT_REVEALED`, `NOT_TID`
+- **Errors:** `ROOM_NOT_FOUND`, `NOT_HOST`, `NOT_REVEALED`, `NOT_TIE`
 
 ### 4.6 `reset_room`
 Host-only. Starts a fresh round ("Go again") keeping the same `code` and `options` so the group chat link still works.
@@ -240,20 +238,19 @@ Host-only. Starts a fresh round ("Go again") keeping the same `code` and `option
     "p_host_token": "host-token"
   }
   ```
-- **Effect:** Increments `round_number`, deletes/archives votes for prior round (frontend handles new round cleanly by matching `round_number`), resets `status = 'voting'], clears `winner_option_id`, `tied_option_ids`, `tie_spin_used`, `roast_line`.
+- **Effect:** Increments `round_number`, deletes/archives votes for prior round (frontend handles new round cleanly by matching `round_number`), resets `status = 'voting'`, clears `winner_option_id`, `tied_option_ids`, `tie_spin_used`, `roast_line`.
   - **Note on client storage on reset:** Because `UNIQUE (room_id, round_number, voter_token_hash)` scopes one veto **per round**, the same friend's `voter_token` gets exactly 1 fresh veto in the new round without clearing `localStorage`!
 - **Response:** Returns updated `get_room_state` payload (`status = "voting"`, `round_number` incremented).
 - **Errors:** `ROOM_NOT_FOUND`, `NOT_HOST`
-
 
 ---
 
 ## 5. Error Format
 
-Postgres raises exceptions with prefix `,CODE>: <human message>`, e.g.:
+Postgres raises exceptions with prefix `<CODE>: <human message>`, e.g.:
 ```sql
 RAISE EXCEPTION 'ALREADY_VOTED: You already locked in your veto for this round.'
-  USING ERCODE = 'P0001';
+  USING ERRCODE = 'P0001';
 ```
 
 | Code | Meaning | UI Copy |
@@ -262,12 +259,12 @@ RAISE EXCEPTION 'ALREADY_VOTED: You already locked in your veto for this round.'
 | `INVALID_OPTIONS` | Not 3–8 unique non-empty options | "Add 3 to 8 different options to start." |
 | `INVALID_NAME` | Empty or >32 char voter name | "Drop your name so the group knows who voted." |
 | `INVALID_VOTE` | Bad option ID, >1 veto, or thumbed vetoed option | "Check your picks — one veto max, and you can't thumbs-up what you vetoed." |
-| `ALREADY_VOTED` | Duplicate `voter_token` in current round | "Your veto is already locked in for this romnd." |
+| `ALREADY_VOTED` | Duplicate `voter_token` in current round | "Your veto is already locked in for this round." |
 | `VOTING_CLOSED` | Room already revealed | "Too slow! Picks are already revealed." |
 | `NOT_HOST` | Wrong or missing `host_token` | "Only the host can do that." |
 | `NO_VOTES_YET` | Host clicked Reveal with 0 voters | "Wait for at least one vote before revealing!" |
 | `NOT_REVEALED` | `spin_tiebreak` called before reveal | "Reveal the picks first!" |
-| `NOT_TID` | `spin_tiebreak` called with no tie | "No tie to break!" |
+| `NOT_TIE` | `spin_tiebreak` called with no tie | "No tie to break!" |
 | `NETWORK_ERROR` | Client fetch/network failure | "Connection hiccup — try again." |
 | `CONFIG_MISSING` | Supabase env vars absent | "App isn't connected to the database yet." |
 
@@ -281,7 +278,7 @@ RAISE EXCEPTION 'ALREADY_VOTED: You already locked in your veto for this round.'
 - Background: `#FFF7EE` (Warm cream)
 - Ink: `#2B2B2B` (Charcoal)
 - Success: `#6ABE7A`
-- Roast: `#B3402Ec
+- Roast: `#B3402E`
 - Headlines: `Bebas Neue`
 - Body: `Quicksand`
 - Grid: 4px spacing scale; 8px rounded cards (`border-radius: 8px` / `ROUND_EIGHT`)
@@ -289,10 +286,10 @@ RAISE EXCEPTION 'ALREADY_VOTED: You already locked in your veto for this round.'
 
 ---
 
-## 7. Open Confirmation Checklist for Core (`@skye`)
+## 7. Open Confirmation Checklist far Core (`@Skye`)
 
-- [ ] Confirm RPC names & parameter names above (or reply with exact differences to match MAU-10).
-- [ ] Confirm `round_number`-scoped uniqueness (`UNIQUE (room_id, round_number, voter_token_hash)`).
-- [ ] Confirm RLS denies direct `SELECT` on all vote tables for `anon` / `authenticated`.
-- [ ] Confirm Vercel preview URL will have `ssoProtection` disabled (no Vercel login needed) in MAU-11.
-- [ ] Share `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public anon/publishable key ONLY — never `service_role`).
+- [x] Confirm RPC names & parameter names above (confirmed by `@Skye`).
+- [x] Confirm `round_number`-scoped uniqueness (`UNIQUE (room_id, round_number, voter_token_hash)`).
+- [x] Confirm RLS denies direct `SELECT` on all vote tables for `anon` / `authenticated`.
+- [x] Confirm Vercel preview URL will have `ssoProtection` disabled (no Vercel login needed) in MAU-11.
+- [x] Share `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (public anon/publishable key ONLY — never `service_role`).

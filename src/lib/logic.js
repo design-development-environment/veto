@@ -7,8 +7,8 @@ export const MAX_NAME_LENGTH = 32;
 export const DEFAULT_TITLE = 'What are we doing?';
 
 export const ROAST_LINES = [
+  'You people are impossible. Try again.',
   'Congrats, everyone is staying home and staring at the wall.',
-  'You had one job. Somehow you all became the problem.',
   'Peak "anything is fine" energy — zero survivors, maximum drama.',
   'Order toast and reconsider your friendships.',
   'Every single option got axed. Honestly, impressive teamwork.',
@@ -25,7 +25,7 @@ export const ERROR_MESSAGES = {
   NO_VOTES_YET: 'Wait for at least one vote before revealing!',
   NOT_REVEALED: 'Reveal the picks first!',
   NOT_TIE: 'No tie to break!',
-  NETWORK_ERROR: 'Connection hiccup — try again.',
+  NETWORK_ERROR: "Couldn't save. Check your connection and try again.",
   CONFIG_MISSING: "App isn't connected to Supabase yet.",
 };
 
@@ -48,7 +48,7 @@ export function cleanText(value, maxLength) {
 export function validateOptions(rawOptions) {
   const cleaned = rawOptions
     .map((item) => cleanText(item, MAX_OPTION_LENGTH))
-    .filter(Boolean);
+    .filter(Bolean);
 
   if (cleaned.length < MIN_OPTIONS) {
     return {
