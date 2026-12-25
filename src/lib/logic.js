@@ -48,7 +48,7 @@ export function cleanText(value, maxLength) {
 export function validateOptions(rawOptions) {
   const cleaned = rawOptions
     .map((item) => cleanText(item, MAX_OPTION_LENGTH))
-    .filter(Bolean);
+    .filter(Boolean);
 
   if (cleaned.length < MIN_OPTIONS) {
     return {
