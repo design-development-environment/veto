@@ -274,7 +274,7 @@ function renderCreateScreen() {
       `;
 
   return `
-    ${renderTopbar(`<span class="pill pill--gold">${filledCount}/${MAX_OPTIONS} picks</span>`)}
+    ${renderTopbar(`<span class="pill pill--gold">${filledCount} of ${MAX_OPTIONS} options</span>`)}
     ${renderDemoBanner()}
     ${
       missingConfig
@@ -285,8 +285,12 @@ function renderCreateScreen() {
     }
 
     <section class="stack-sm">
-      <h1 class="display display--xl">Kill the<br />"anything is fine".</h1>
-      <p class="lede">Drop 3–8 options. Send one link. Everyone gets <strong>one secret veto</strong> and unlimited thumbs up.</p>
+      <h1 class="display display--xl">Start a veto</h1>
+      <p class="lede">${
+        state.createMode === 'deck'
+          ? 'Add options one by one. Everyone gets <strong>one secret veto</strong> and unlimited thumbs up.'
+          : 'Pick 3–8 options, send one link. Everyone gets <strong>one secret veto</strong> and unlimited thumbs up.'
+      }</p>
     </section>
 
     <div class="mode-toggle" role="group" aria-label="Builder layout">
@@ -316,15 +320,19 @@ function renderCreateScreen() {
       </div>
 
       <button type="button" class="btn btn--ghost" id="add-option" ${canAdd ? '' : 'disabled'}>
-        ${canAdd ? '+ Add another option' : `Max ${MAX_OPTIONS} options reached`}
+        ${canAdd ? '+ Add another' : `Max ${MAX_OPTIONS} options reached`}
       </button>
 
       ${renderErrorBanner()}
 
       <button type="submit" class="btn btn--primary" id="create-submit" ${canSubmit ? '' : 'disabled'}>
-        ${state.submitting ? 'Creating link…' : 'Create & get link'}
+        ${state.submitting ? 'Creating link…' : 'Create veto → get link'}
       </button>
-      <p class="muted-sm center">No accounts. No app download. Picks stay hidden until you reveal.</p>
+      <p class="muted-sm center" id="create-helper">${
+        filledCount < MIN_OPTIONS
+          ? `Need ${MIN_OPTIONS - filledCount} more to start`
+          : 'No accounts. No app download. Picks stay secret until reveal.'
+      }</p>
     </form>
 
     <p class="footer-note">Built for indecisive group chats · Veto</p>
@@ -371,8 +379,8 @@ function renderVoteScreen() {
   const canReveal = room.is_host && room.voter_count >= 1 && !state.submitting;
 
   const badge = submitted
-    ? `<span class="pill pill--success">Veto locked</span>`
-    : `<span class="pill pill--accent">${hasDraftVeto ? '1 veto picked' : '1 veto left'}</span>`;
+    ? `<span class="pill pill--success">Veto used</span>`
+    : `<span class="pill pill--accent">${hasDraftVeto ? 'Vetoes left: 0' : 'Vetoes left: 1'}</span>`;
 
   const votersHtml =
     room.voter_count === 0
@@ -409,10 +417,12 @@ function renderVoteScreen() {
 
   const votingFormHtml = submitted
     ? ''
-    : `
+    : room.options.length === 0
+      ? `<section class="card"><p class="lede">No options yet — ask the host to start the round.</p></section>`
+      : `
       <form class="card" id="vote-form" novalidate>
         <div class="field">
-          <label class="label" for="voter-name">Your name</label>
+          <label class="label" for="voter-name">What should we call you?</label>
           <input
             id="voter-name"
             class="input"
@@ -425,9 +435,9 @@ function renderVoteScreen() {
         </div>
 
         <div class="row">
-          <span class="label">Cast your picks</span>
+          <span class="label">Cast your veto</span>
           <span class="pill ${hasDraftVeto ? 'pill--accent' : ''}">
-            ${hasDraftVeto ? 'Veto used (tap to undo)' : '1 veto available'}
+            ${hasDraftVeto ? 'Veto used (tap to undo)' : 'One veto. Thumbs up what you like.'}
           </span>
         </div>
 
@@ -454,7 +464,7 @@ function renderVoteScreen() {
                       data-veto="${escapeHtml(opt.id)}"
                       aria-pressed="${isVeto}"
                       aria-label="Veto ${escapeHtml(opt.label)}"
-                    >${isVeto ? 'VETOED' : 'VETO'}</button>
+                    >${isVeto ? 'Vetoed ✓' : 'VETO'}</button>
                   </div>
                 </div>
               `;
@@ -465,7 +475,7 @@ function renderVoteScreen() {
         ${renderErrorBanner()}
 
         <button type="submit" class="btn btn--primary" id="submit-vote-btn" ${state.submitting ? 'disabled' : ''}>
-          ${state.submitting ? 'Locking in…' : 'Lock in my picks'}
+          ${state.submitting ? 'Saving your pick…' : 'Lock in my picks'}
         </button>
         <p class="muted-sm center">One veto max per round. You can't thumbs-up what you veto.</p>
       </form>
@@ -479,7 +489,7 @@ function renderVoteScreen() {
           <span class="pill pill--gold">${room.voter_count} voted</span>
         </div>
         <button type="button" class="btn btn--gold" id="reveal-btn" ${canReveal ? '' : 'disabled'}>
-          ${state.submitting ? 'Revealing…' : 'Reveal picks'}
+          ${state.submitting ? 'Revealing…' : 'Reveal'}
         </button>
         ${
           room.voter_count === 0
@@ -502,7 +512,7 @@ function renderVoteScreen() {
 
     <div class="card card--secret" role="status">
       <div class="row">
-        <span>🔒 <strong>Picks stay secret</strong> until reveal</span>
+        <span>🔒 <strong>Picks stay secret until the host reveals</strong></span>
         <span class="pill">${room.voter_count} in</span>
       </div>
       ${votersHtml}
@@ -524,10 +534,10 @@ function renderResultsBreakdown(results, highlightId = null) {
         <div class="knockout-card ${shown ? 'is-shown is-out' : ''}">
           <div class="knockout-head">
             <span class="knockout-label">${escapeHtml(r.label)}</span>
-            <span class="pill pill--roast">OUT ×${r.veto_count}</span>
+            <span class="pill pill--roast">VETOED ✗</span>
           </div>
           <span class="knockout-meta">
-            Vetoed by ${escapeHtml((r.vetoed_by ?? []).join(', ') || 'someone')}
+            ${escapeHtml(r.label)} vetoed by ${r.veto_count} ${r.veto_count === 1 ? 'friend' : 'friends'} (${escapeHtml((r.vetoed_by ?? []).join(', ') || 'someone')})
             ${r.thumbs_count > 0 ? ` · 👍 ${r.thumbs_count}` : ''}
           </span>
         </div>
@@ -572,23 +582,28 @@ function renderRevealScreen() {
   }
 
   const winner = reveal.results.find((r) => r.option_id === reveal.winner_option_id);
+  const totalVetoed = reveal.results.filter((r) => r.is_vetoed).length;
 
   return `
-    ${renderTopbar(`<span class="pill pill--gold">${state.showOutcome ? 'Winner' : 'Knocking out…'}</span>`)}
+    ${renderTopbar(`<span class="pill pill--gold">${state.showOutcome ? 'Winner' : `Step ${state.knockoutShown} of ${totalVetoed}`}</span>`)}
     ${renderDemoBanner()}
 
     <section class="stack-sm">
       <p class="eyebrow">${escapeHtml(room.title || DEFAULT_TITLE)} · Round ${room.round_number}</p>
-      <h1 class="display display--lg">${state.showOutcome ? 'The group has spoken.' : 'Dropping the vetoes…'}</h1>
+      <h1 class="display display--lg">${state.showOutcome ? 'Reveal time!' : 'Knockouts happen one by one'}</h1>
     </section>
 
     ${
       state.showOutcome && winner
         ? `
           <section class="winner-hero" aria-live="assertive">
-            <span class="pill pill--accent">${reveal.tie_spin_used ? '🎡 Wheel decided' : '👑 Winner'}</span>
+            <span class="pill pill--accent">${reveal.tie_spin_used ? `The wheel says:` : 'WINNER:'}</span>
             <h2 class="winner-title" id="winner-decode" data-final="${escapeHtml(winner.label)}">${escapeHtml(winner.label)}</h2>
-            <p class="lede">${winner.thumbs_count} ${winner.thumbs_count === 1 ? 'thumb' : 'thumbs'} up · 0 vetoes</p>
+            <p class="lede">${
+              reveal.tie_spin_used
+                ? "Tie broken! Everyone's eating good tonight."
+                : `${winner.thumbs_count} ${winner.thumbs_count === 1 ? 'thumb' : 'thumbs'} up · 0 vetoes`
+            }</p>
           </section>
         `
         : ''
@@ -604,7 +619,7 @@ function renderRevealScreen() {
             ${
               room.is_host
                 ? `<button type="button" class="btn btn--primary" id="go-again-btn" ${state.submitting ? 'disabled' : ''}>
-                    ${state.submitting ? 'Resetting…' : 'Go again (same link)'}
+                    ${state.submitting ? 'Resetting…' : 'Play again'}
                   </button>`
                 : ''
             }
@@ -627,8 +642,8 @@ function renderTieScreen() {
 
     <section class="stack-sm center">
       <p class="eyebrow">${escapeHtml(room.title || DEFAULT_TITLE)} · Round ${room.round_number}</p>
-      <h1 class="display display--xl">It's a tie. Spin it!</h1>
-      <p class="lede">${tiedOptions.length} options survived with ${tiedOptions[0]?.thumbs_count ?? 0} thumbs up each.</p>
+      <h1 class="display display--xl">It's a tie!</h1>
+      <p class="lede">Spin for it — ${tiedOptions.length} options tied at ${tiedOptions[0]?.thumbs_count ?? 0} thumbs up.</p>
     </section>
 
     <section class="card">
@@ -637,7 +652,7 @@ function renderTieScreen() {
       ${
         room.is_host
           ? `<button type="button" class="btn btn--gold" id="spin-btn" ${state.spinning || state.submitting ? 'disabled' : ''}>
-              ${state.spinning ? 'Spinning…' : 'Spin the wheel'}
+              ${state.spinning ? 'Spinning…' : 'SPIN'}
             </button>`
           : `<p class="muted-sm center">Waiting for the host to spin the wheel…</p>`
       }
@@ -666,8 +681,8 @@ function renderRoastScreen() {
     ${renderDemoBanner()}
 
     <section class="card card--roast center">
-      <p class="eyebrow">Total disaster · Round ${room.round_number}</p>
-      <h1 class="display display--xl">Everyone vetoed everything.</h1>
+      <p class="eyebrow">Ouch. · Round ${room.round_number}</p>
+      <h1 class="display display--xl">EVERYONE VETOED EVERYTHING</h1>
       <p class="lede" style="font-size:17px;font-weight:700;">“${escapeHtml(roast)}”</p>
     </section>
 
@@ -681,8 +696,8 @@ function renderRoastScreen() {
     <div class="stack-sm">
       ${
         room.is_host
-          ? `<button type="button" class="btn btn--primary" id="go-again-btn" ${state.submitting ? 'disabled' : ''}>
-              ${state.submitting ? 'Resetting round…' : 'Go again (same link)'}
+          ? `<button type="button" class="btn btn--primary" id="go-again-btn" ${state.submitting ? 'disabled$' : ''}>
+              ${state.submitting ? 'Resetting round…' : 'Go again — new round'}
             </button>`
           : `<p class="muted-sm center">Waiting for the host to run another round…</p>`
       }
@@ -717,7 +732,7 @@ function render() {
   if (state.screen === 'create') {
     html = renderCreateScreen();
   } else if (state.screen === 'loading') {
-    html = renderLoadingScreen();
+      html = renderLoadingScreen();
   } else if (state.screen === 'error') {
     html = renderFatalErrorScreen();
   } else if (state.room?.status === 'revealed') {
@@ -783,7 +798,14 @@ function bindEvents() {
       const submitBtn = document.getElementById('create-submit');
       if (submitBtn) submitBtn.disabled = !(filled >= MIN_OPTIONS && filled <= MAX_OPTIONS);
       const pill = document.querySelector('.topbar .pill');
-      if (pill) pill.textContent = `${filled}/${MAX_OPTIONS} picks`;
+      if (pill) pill.textContent = `${filled} of ${MAX_OPTIONS} options`;
+      const helper = document.getElementById('create-helper');
+      if (helper) {
+        helper.textContent =
+          filled < MIN_OPTIONS
+            ? `Need ${MIN_OPTIONS - filled} more to start`
+            : 'No accounts. No app download. Picks stay secret until reveal.';
+      }
     });
   });
 
@@ -1031,11 +1053,12 @@ async function init() {
     return;
   }
 
-  state.code = code;
   if (hostTokenFromHash) {
+    state.code = code;
     saveHostToken(code, hostTokenFromHash);
     stripHostHashFromUrl(window);
   }
+  state.code = code;
   state.voterToken = getOrCreateVoterToken(code);
   state.hostToken = getHostToken(code);
   state.screen = 'loading';
@@ -1061,4 +1084,4 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-init();
+init(+�
