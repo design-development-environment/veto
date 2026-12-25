@@ -28,11 +28,16 @@ export function createSupabaseApi(client) {
 
   return {
     isDemo: false,
-    createRoom({ title, options }) {
-      return callRpc('create_room', {
+    createRoom({ title, options, deadlineAt = null }) {
+      const params = {
         p_title: title,
         p_options: options,
-      });
+      };
+      // Pass optional deadline only when set so callers stay backward-compatible with v1 RPC.
+      if (deadlineAt) {
+        params.p_deadline_at = deadlineAt;
+      }
+      return callRpc('create_room', params);
     },
     getRoomState({ code, voterToken, hostToken }) {
       return callRpc('get_room_state', {
@@ -66,6 +71,20 @@ export function createSupabaseApi(client) {
       return callRpc('reset_room', {
         p_code: code,
         p_host_token: hostToken,
+      });
+    },
+    setRoomDeadline({ code, hostToken, deadlineAt }) {
+      return callRpc('set_room_deadline', {
+        p_code: code,
+        p_host_token: hostToken,
+        p_deadline_at: deadlineAt ?? null,
+      });
+    },
+    removeVoter({ code, hostToken, voterRef }) {
+      return callRpc('remove_voter', {
+        p_code: code,
+        p_host_token: hostToken,
+        p_voter_ref: voterRef,
       });
     },
   };
