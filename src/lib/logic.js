@@ -92,6 +92,21 @@ export function validateVoterName(rawName) {
   return { ok: true, code: null, message: '', name };
 }
 
+export function hasBallotSelection(vetoedOptionId, thumbedOptionIds) {
+  if (vetoedOptionId) return true;
+  if (!thumbedOptionIds) return false;
+  if (typeof thumbedOptionIds.size === 'number') return thumbedOptionIds.size > 0;
+  return Array.isArray(thumbedOptionIds) && thumbedOptionIds.length > 0;
+}
+
+export function shouldConfirmEmptyBallot(
+  vetoedOptionId,
+  thumbedOptionIds,
+  alreadyConfirmed = false,
+) {
+  return !hasBallotSelection(vetoedOptionId, thumbedOptionIds) && !alreadyConfirmed;
+}
+
 export function parseApiError(error) {
   if (!error) return { code: 'NETWORK_ERROR', message: ERROR_MESSAGES.NETWORK_ERROR };
   if (typeof error.code === 'string' && ERROR_MESSAGES[error.code]) {

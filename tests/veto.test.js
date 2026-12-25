@@ -5,8 +5,10 @@ import {
   computeWheelRotation,
   escapeHtml,
   getRoomParams,
+  hasBallotSelection,
   orderRevealResults,
   parseApiError,
+  shouldConfirmEmptyBallot,
   validateOptions,
   validateVoterName,
 } from '../src/lib/logic.js';
@@ -117,6 +119,19 @@ describe('validation and helpers', () => {
     );
     expect(ordered.vetoed.map((r) => r.option_id)).toEqual(['2']);
     expect(ordered.survivors.map((r) => r.option_id)).toEqual(['3', '1']);
+  });
+
+  it('guards against accidental empty ballot submission', () => {
+    expect(hasBallotSelection(null, [])).toBe(false);
+    expect(hasBallotSelection(null, new Set())).toBe(false);
+    expect(hasBallotSelection('opt-1', [])).toBe(true);
+    expect(hasBallotSelection(null, ['opt-2'])).toBe(true);
+    expect(hasBallotSelection(null, new Set(['opt-2']))).toBe(true);
+
+    expect(shouldConfirmEmptyBallot(null, new Set(), false)).toBe(true);
+    expect(shouldConfirmEmptyBallot(null, new Set(), true)).toBe(false);
+    expect(shouldConfirmEmptyBallot('opt-1', new Set(), false)).toBe(false);
+    expect(shouldConfirmEmptyBallot(null, new Set(['opt-2']), false)).toBe(false);
   });
 });
 

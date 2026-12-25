@@ -14,6 +14,7 @@ import {
   parseApiError,
   pickRoast,
   scrambleText,
+  shouldConfirmEmptyBallot,
   validateOptions,
   validateVoterName,
 } from './lib/logic.js';
@@ -58,6 +59,7 @@ const state = {
   voterName: '',
   draftVetoId: null,
   draftThumbs: new Set(),
+  confirmEmptyBallot: false,
 
   // Reveal animation tracking per room:round
   revealedKey: null,
@@ -118,6 +120,7 @@ function applyRoomUpdate(nextRoom) {
   if (prevRound !== undefined && nextRoom.round_number !== prevRound) {
     state.draftVetoId = null;
     state.draftThumbs = new Set();
+    state.confirmEmptyBallot = false;
     state.revealedKey = null;
     state.knockoutShown = 0;
     state.showOutcome = false;
@@ -427,6 +430,7 @@ function renderVoteScreen() {
             id="voter-name"
             class="input"
             type="text"
+            enterkeyhint="done"
             maxlength="${MAX_NAME_LENGTH}"
             placeholder="e.g. Sam"
             value="${escapeHtml(state.voterName)}"
@@ -472,10 +476,21 @@ function renderVoteScreen() {
             .join('')}
         </div>
 
+        ${
+          state.confirmEmptyBallot
+            ? `<div class="banner banner--demo" role="status">No veto or thumbs up picked yet. Pick an option above, or tap again to pass this round.</div>`
+            : ''
+        }
         ${renderErrorBanner()}
 
         <button type="submit" class="btn btn--primary" id="submit-vote-btn" ${state.submitting ? 'disabled' : ''}>
-          ${state.submitting ? 'Saving your pick…' : 'Lock in my picks'}
+          ${
+            state.submitting
+              ? 'Saving your pick…'
+              : state.confirmEmptyBallot
+                ? 'Pass with no picks'
+                : 'Lock in my picks'
+          }
         </button>
         <p class="muted-sm center">One veto max per round. You can't thumbs-up what you veto.</p>
       </form>
@@ -760,6 +775,7 @@ function goHome() {
   state.voterToken = null;
   state.draftVetoId = null;
   state.draftThumbs = new Set();
+  state.confirmEmptyBallot = false;
   state.error = '';
   state.justCreated = false;
   const url = state.demo ? '/?demo=1' : '/';
@@ -891,6 +907,15 @@ function bindEvents() {
     state.voterName = e.target.value;
   });
 
+  document.getElementById('voter-name')?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const check = validateVoterName(state.voterName);
+    if (check.ok) {
+      e.currentTarget.blur();
+    }
+  });
+
   document.querySelectorAll('[data-veto]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.veto;
@@ -900,6 +925,7 @@ function bindEvents() {
         state.draftVetoId = id;
         state.draftThumbs.delete(id);
       }
+      state.confirmEmptyBallot = false;
       render();
     });
   });
@@ -913,6 +939,7 @@ function bindEvents() {
       } else {
         state.draftThumbs.add(id);
       }
+      state.confirmEmptyBallot = false;
       render();
     });
   });
@@ -927,6 +954,14 @@ function bindEvents() {
       return;
     }
 
+    if (shouldConfirmEmptyBallot(state.draftVetoId, state.draftThumbs, state.confirmEmptyBallot)) {
+      state.confirmEmptyBallot = true;
+      state.error = '';
+      render();
+      return;
+    }
+
+    state.confirmEmptyBallot = false;
     state.error = '';
     state.submitting = true;
     render();
