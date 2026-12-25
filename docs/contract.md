@@ -286,7 +286,7 @@ RAISE EXCEPTION 'ALREADY_VOTED: You already locked in your veto for this round.'
 
 ---
 
-## 7. Open Confirmation Checklist far Core (`@Skye`)
+## 7. Open Confirmation Checklist for Core (`@Skye`)
 
 - [x] Confirm RPC names & parameter names above (confirmed by `@Skye`).
 - [x] Confirm `round_number`-scoped uniqueness (`UNIQUE (room_id, round_number, voter_token_hash)`).
