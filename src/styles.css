@@ -494,7 +494,7 @@ textarea {
   min-height: 40px;
   padding: 0 12px;
   border: 2px solid var(--color-ink);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--color-bg);
   font-size: 13px;
   font-weight: 700;
@@ -502,6 +502,10 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.chip-btn[aria-pressed='true'].chip-btn--veto {
+  background: var(--color-accent);
 }
 
 .chip-btn[aria-pressed='true'].chip-btn--thumb {
