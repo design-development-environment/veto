@@ -418,7 +418,7 @@ textarea {
   min-height: 36px;
   padding: 6px 12px;
   font-size: 13px;
-  box-shadow: none;
+  box-shadow: var(--shadow-sm);
 }
 
 /* Status Banners */
